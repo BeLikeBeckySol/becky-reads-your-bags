@@ -15,6 +15,7 @@
 - **Read $BECKY / any token:** deals 3 cards for the last 24h, 6h and 1h of any Solana token mint.
 - **Daily Pull:** each day Becky pulls a card and calls a rotating token UP or DOWN. You agree or disagree, and about 20 hours later the CoinGecko price settles it and updates your streak. The streak is stored per device in localStorage (no accounts, no leaderboard).
 - **Shareable:** a 1080×1920 story image (Web Share API, download, or a Post-on-X link). Deep links: `?w=<wallet>` and `?t=<token mint>`.
+- **One reading per wallet every 6 hours.** Once a wallet has been read, reading it again within 6 hours (input, demo wallet button, or `?w=` link) shows the same saved reading with a live countdown, e.g. *"🔮 Becky already read these bags. The cards recharge in 4h 12m."*, without calling any API. After 6 hours the next read deals fresh cards. Token readings ($BECKY, `?t=`) and the Daily Pull are not limited. The limit is per device/browser.
 - **Mobile-first**, fully static, no backend of our own.
 - **$BECKY bias:** readings about $BECKY always lean slightly in the token's favor, and the app says so: *"Becky is a little biased toward her own coin."* Entertainment only, not financial advice.
 
@@ -67,6 +68,7 @@ Smoke tests use puppeteer-core and Google Chrome against the live site (they pri
 ```bash
 cd test && npm install
 node keytest.js https://fierce-ravine-k343.here.now/    # demo wallet, reload cache, $BECKY, Daily Pull
+node cooldown.js https://fierce-ravine-k343.here.now/   # one reading per wallet per 6 hours
 node daily-live.js
 ```
 
@@ -85,5 +87,6 @@ Everything here was built from Dec 1, 2026 for this hackathon. Nothing is carrie
 
 ## Honest limits
 - The Daily Pull is per device (localStorage). There are no accounts and no leaderboard.
+- The "one reading per wallet every 6 hours" limit is enforced per device/browser (saved readings live in localStorage), because the app has no backend. Clearing site data, or using another browser or device, resets it.
 - Demo wallets are random public wallets.
 - Readings come from rule-based tarot text driven by market data. They are entertainment, not financial advice, and not a prediction.

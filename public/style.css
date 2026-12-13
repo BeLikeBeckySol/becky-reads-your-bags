@@ -72,3 +72,6 @@ input:focus{outline:2px solid var(--gold);border-color:transparent}
 .nfa{font-size:11px;color:#9b88b8;margin:4px 0 0}
 .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--gold);color:#2a0f3d;font-weight:700;padding:10px 16px;border-radius:999px;z-index:9;box-shadow:0 6px 20px #0008}
 @media (min-width:700px){main{padding-top:40px}}
+/* wallet cooldown note (one reading per wallet per 6 hours) */
+.cooldown{margin:14px auto 0;max-width:520px;padding:10px 14px;border:1px solid rgba(247,201,92,.4);border-radius:14px;background:rgba(247,201,92,.08);color:#ffdf8a;text-align:center;font-size:14px;line-height:1.45;overflow-wrap:anywhere}
+.cooldown b{color:var(--gold);font-variant-numeric:tabular-nums;white-space:nowrap}

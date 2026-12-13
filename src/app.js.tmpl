@@ -321,9 +321,57 @@ async function readTokenSpread(mint) {
     meta: "$" + t.symbol + " · price " + fmtUsd(t.price) + " · liq " + fmtUsd(t.liq) + " · 24h vol " + fmtUsd(t.vol24) };
 }
 
+// ---------- one wallet reading per 6 hours (per device/browser, stored in localStorage) ----------
+const WALLET_COOLDOWN_MS = 6 * 3600e3;
+const WR_PREFIX = "wr:";
+const normWallet = (a) => String(a || "").trim();
+function savedWalletReading(addr) {
+  try {
+    const s = JSON.parse(localStorage.getItem(WR_PREFIX + normWallet(addr)) || "null");
+    if (!s || !s.at || !s.r || s.r.kind !== "wallet") return null;
+    const age = Date.now() - s.at;
+    return age >= 0 && age < WALLET_COOLDOWN_MS ? s : null;
+  } catch { return null; }
+}
+function saveWalletReading(addr, r) {
+  const key = WR_PREFIX + normWallet(addr);
+  try {
+    // drop expired entries so storage stays small
+    for (const k of Object.keys(localStorage)) if (k.startsWith(WR_PREFIX) && k !== key) { try { const o = JSON.parse(localStorage.getItem(k)); if (!o || Date.now() - o.at >= WALLET_COOLDOWN_MS) localStorage.removeItem(k); } catch { localStorage.removeItem(k); } }
+    localStorage.setItem(key, JSON.stringify({ at: Date.now(), r }));
+  } catch (e) { console.warn("couldn't save wallet reading", e); }
+}
+let cooldownTimer = null;
+function fmtCountdown(ms) {
+  const mins = Math.max(1, Math.ceil(ms / 60000)); const h = Math.floor(mins / 60), m = mins % 60;
+  return h ? h + "h " + String(m).padStart(2, "0") + "m" : m + "m";
+}
+function hideCooldown() { clearInterval(cooldownTimer); cooldownTimer = null; const el = $("#cooldown"); if (el) el.hidden = true; }
+function showCooldown(at) {
+  const el = $("#cooldown"); if (!el) return;
+  clearInterval(cooldownTimer);
+  const tick = () => {
+    const left = at + WALLET_COOLDOWN_MS - Date.now();
+    if (left <= 0) { clearInterval(cooldownTimer); cooldownTimer = null; el.innerHTML = "The cards have recharged, darling. Tap Read for a fresh look at these bags. \u2728"; return; }
+    el.innerHTML = "\ud83d\udd2e Becky already read these bags. The cards recharge in <b>" + fmtCountdown(left) + "</b>.";
+  };
+  el.hidden = false; tick(); cooldownTimer = setInterval(tick, 15000);
+}
+
 async function run(input, mode) {
-  input = (input || "").trim();
+  input = normWallet(input);
   if (!isAddr(input)) { status("That doesn't look like a Solana address, darling. Try again.", true); return; }
+  hideCooldown();
+  // Wallet readings: one per wallet per 6 hours. Inside the window, replay the saved reading with no network calls.
+  if (mode !== "token") {
+    const saved = savedWalletReading(input);
+    if (saved) {
+      current = saved.r; status(""); $("#wallet").value = input;
+      render(saved.r); showCooldown(saved.at);
+      const u = new URL(location.href); u.search = ""; u.searchParams.set("w", input); history.replaceState(null, "", u);
+      return;
+    }
+  }
   setBusy(true); $("#reading").hidden = true;
   try {
     let r;
@@ -335,6 +383,7 @@ async function run(input, mode) {
       if (r.items.every((i) => i.t.empty || i.t.notHeld)) { try { r = await readTokenSpread(input); } catch {} }
     }
     current = r; status(""); render(r);
+    if (r.kind === "wallet") saveWalletReading(input, r);
     const u = new URL(location.href); u.search = ""; u.searchParams.set(r.kind === "token" ? "t" : "w", input); history.replaceState(null, "", u);
   } catch (e) {
     console.error(e);
@@ -360,7 +409,7 @@ function render(r) {
     ol.appendChild(li);
   });
   $("#bias").hidden = !r.items.some((i) => i.becky);
-  $("#shareBox").hidden = true; $("#reading").hidden = false;
+  $("#shareBox").hidden = true; $("#reading").hidden = false; window.__shareReady = false; shareBlob = null;
   $("#reading").scrollIntoView({ behavior: "smooth", block: "start" });
   const slots = [...ol.children];
   (async () => {
