@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Becky Reads Your Bags 🔮 Solana wallet tarot</title>
+<meta name="description" content="Paste a Solana wallet. Becky pulls three tarot cards and roasts your actual bags with live CoinGecko onchain data.">
+<meta property="og:title" content="Becky Reads Your Bags">
+<meta property="og:description" content="3 cards. 3 bags. no mercy. Solana wallet tarot powered by the CoinGecko API.">
+<meta property="og:image" content="https://fierce-ravine-k343.here.now/og.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#160a2b">
+<link rel="icon" href="art/17-the-star.jpg">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="stars"></div>
+<main id="app">
+  <header class="top">
+    <h1>BECKY READS<br>YOUR BAGS</h1>
+    <p class="sub">3 cards. 3 bags. no mercy.</p>
+  </header>
+
+  <nav class="tabs" role="tablist">
+    <button class="tab active" data-tab="read" role="tab">🔮 Read my bags</button>
+    <button class="tab" data-tab="daily" role="tab">☀️ Daily Pull <span id="streakBadge" class="badge" hidden></span></button>
+  </nav>
+
+  <section id="tab-read" class="panel">
+    <form id="walletForm" class="entry" autocomplete="off">
+      <label for="wallet" class="lbl">Paste a Solana wallet, darling</label>
+      <div class="row">
+        <input id="wallet" name="wallet" inputmode="text" spellcheck="false" placeholder="e.g. 7xKX…your wallet address" aria-label="Solana wallet address">
+        <button type="submit" class="btn gold">Read</button>
+      </div>
+      <div class="quick">
+        <button type="button" id="demoBtn" class="btn ghost">🎲 Try a demo wallet</button>
+        <button type="button" id="beckyBtn" class="btn ghost">💜 Read $BECKY</button>
+      </div>
+      <p class="fine">Read-only. Becky never asks you to connect or sign anything.</p>
+    </form>
+
+    <div id="status" class="status" hidden></div>
+
+    <section id="reading" hidden>
+      <div class="reading-head">
+        <p id="readingFor" class="for"></p>
+        <p id="verdict" class="verdict"></p>
+      </div>
+      <ol id="spread" class="spread"></ol>
+      <p id="bias" class="bias" hidden>* Becky is a little biased toward her own coin. Okay, a lot.</p>
+      <div id="shareBox" class="share" hidden>
+        <img id="sharePreview" alt="Your story card" class="share-preview">
+        <div class="share-btns">
+          <button id="shareBtn" class="btn gold">Share story</button>
+          <button id="dlBtn" class="btn">Download</button>
+          <a id="xBtn" class="btn" target="_blank" rel="noopener">Post on X</a>
+          <button id="againBtn" class="btn ghost">Read another</button>
+        </div>
+      </div>
+    </section>
+  </section>
+
+  <section id="tab-daily" class="panel" hidden>
+    <div id="daily" class="daily"><p class="muted">Shuffling today's card…</p></div>
+  </section>
+
+  <footer class="cta">
+    <p class="cta-h">Becky's own bag: <b>$BECKY</b> on Solana</p>
+    <div class="ca">
+      <code id="ca">8kVvtv5eiKsKXHMaVwHS7o5EDS1kexVjWVKXArPwpump</code>
+      <button id="copyCa" class="btn small">Copy CA</button>
+    </div>
+    <p class="links">
+      <a href="https://www.geckoterminal.com/solana/pools/6BVePvzAyNphUVHqtHPVB2VymuYMb5bJzngCdNh9a1SN" target="_blank" rel="noopener">Chart</a> ·
+      <a href="https://x.com/BeLikeBeckySol" target="_blank" rel="noopener">@BeLikeBeckySol</a> ·
+      <a href="https://radiant-temple-nz3n.here.now/" target="_blank" rel="noopener">The deck</a>
+    </p>
+    <p class="powered">Market data: <a href="https://www.coingecko.com/en/api" target="_blank" rel="noopener"><b>Powered by CoinGecko API</b></a> (GeckoTerminal onchain). Wallet balances via Jupiter / Solana RPC.</p>
+    <p class="nfa">Entertainment only. Not financial advice. Becky is a cartoon with opinions.</p>
+  </footer>
+</main>
+<div id="toast" class="toast" hidden></div>
+<script>window.BECKY_CONFIG = window.BECKY_CONFIG || {};</script>
+<script type="module" src="app.js"></script>
+</body>
+</html>

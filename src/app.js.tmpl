@@ -1,0 +1,480 @@
+// Becky Reads Your Bags — static, client-side. Market data: CoinGecko API (GeckoTerminal onchain endpoints).
+// Default: the CoinGecko Demo API key (injected at build time by build.py from ~/.secrets/coingecko_demo_key).
+// Override: set window.BECKY_CONFIG = {cgKey:"...", cgPlan:"pro"|"demo"} in index.html, or open once with
+// ?cgkey=KEY&cgplan=pro (saved in localStorage; ?cgkey=default clears the override). If the keyed API fails, calls fall back to keyless GeckoTerminal.
+
+const BECKY = "8kVvtv5eiKsKXHMaVwHS7o5EDS1kexVjWVKXArPwpump";
+const WSOL = "So11111111111111111111111111111111111111112";
+const SOL_USDC_POOL = "58oQChx4yWmvKdwLLZzBi4ChoCc2fqCUWBkwMihLYQo2";
+const DEMO_WALLETS = __DEMO_WALLETS__;
+const STABLES = new Set(["USDC","USDT","PYUSD","USDS","USDE","USDG","USD1","FDUSD","DAI","UXD","USDH","EURC","USDY","SUSD"]);
+const TOKEN_PROGRAMS = ["TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA","TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"];
+
+// ---------- config ----------
+const qs = new URLSearchParams(location.search);
+if (qs.get("cgkey")) { const k = qs.get("cgkey"); if (k === "default" || k === "reset") { localStorage.removeItem("cgKey"); localStorage.removeItem("cgPlan"); } else { localStorage.setItem("cgKey", k); localStorage.setItem("cgPlan", qs.get("cgplan") || "pro"); } }
+if (qs.get("rpc")) localStorage.setItem("rpcUrl", qs.get("rpc"));
+const DEFAULT_CG_KEY = "__CG_DEMO_KEY__"; // demo plan
+const CFG = Object.assign({ cgKey: localStorage.getItem("cgKey") || "", cgPlan: localStorage.getItem("cgPlan") || "pro", rpcUrl: localStorage.getItem("rpcUrl") || "" }, window.BECKY_CONFIG || {});
+const KEYLESS = { base: "https://api.geckoterminal.com/api/v2", headers: { accept: "application/json" }, batch: 30, label: "CoinGecko GeckoTerminal API (keyless)", keyed: false };
+function keyedProvider(key, plan) {
+  const demo = plan !== "pro";
+  return { base: demo ? "https://api.coingecko.com/api/v3/onchain" : "https://pro-api.coingecko.com/api/v3/onchain",
+    headers: { [demo ? "x-cg-demo-api-key" : "x-cg-pro-api-key"]: key, accept: "application/json" },
+    batch: demo ? 30 : 50, label: "CoinGecko API (" + (demo ? "demo" : "pro") + ")", keyed: true }; // demo plan: max 30 addresses per multi call
+}
+const OVERRIDE_KEY = CFG.cgKey && CFG.cgKey !== DEFAULT_CG_KEY ? CFG.cgKey : "";
+let CG = OVERRIDE_KEY ? keyedProvider(OVERRIDE_KEY, CFG.cgPlan) : DEFAULT_CG_KEY && !DEFAULT_CG_KEY.startsWith("__") ? keyedProvider(DEFAULT_CG_KEY, "demo") : KEYLESS;
+// One CoinGecko GET with cache; keyed provider first, keyless GeckoTerminal if the keyed call fails.
+async function cgFetch(path, cacheKey, ttl = 120000) {
+  return cached(cacheKey, async () => {
+    if (CG.keyed) {
+      try { return await fetchJson(CG.base + path, { headers: CG.headers }, { tries: 2, label: "CoinGecko" }); }
+      catch (e) { console.warn("Keyed CoinGecko API failed; using keyless GeckoTerminal for this session.", e && e.message); CG = KEYLESS; try { sessionStorage.setItem("cgFallback", "1"); } catch {} }
+    }
+    return fetchJson(KEYLESS.base + path, { headers: KEYLESS.headers }, { tries: 4, label: "CoinGecko" });
+  }, ttl);
+}
+try { if (sessionStorage.getItem("cgFallback") === "1") CG = KEYLESS; } catch {}
+
+// ---------- utils ----------
+const $ = (s) => document.querySelector(s);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const isAddr = (s) => /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(s);
+const today = () => new Date().toISOString().slice(0, 10);
+function hash(str) { let h = 2166136261; for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
+function pick(arr, seed) { return arr[seed % arr.length]; }
+const short = (a) => a.slice(0, 4) + "…" + a.slice(-4);
+function fmtUsd(n) { if (n == null || !isFinite(n)) return "?"; if (n === 0) return "$0"; if (n >= 1e9) return "$" + (n / 1e9).toFixed(1) + "B"; if (n >= 1e6) return "$" + (n / 1e6).toFixed(1) + "M"; if (n >= 1e3) return "$" + (n / 1e3).toFixed(1) + "K"; if (n >= 1) return "$" + n.toFixed(2); return "$" + n.toPrecision(2); }
+function fmtPct(p) { if (p == null || !isFinite(p)) return "±0%"; const a = Math.abs(p); const s = a >= 100 ? a.toFixed(0) : a >= 10 ? a.toFixed(1) : a.toFixed(a < 1 ? 2 : 1); return (p >= 0 ? "+" : "-") + s + "%"; }
+const cls = (p) => (p > 0.5 ? "up" : p < -0.5 ? "down" : "flat");
+function toast(msg) { const t = $("#toast"); t.textContent = msg; t.hidden = false; clearTimeout(toast._t); toast._t = setTimeout(() => (t.hidden = true), 1800); }
+function status(msg, err) { const s = $("#status"); if (!msg) { s.hidden = true; return; } s.hidden = false; s.className = "status" + (err ? " err" : ""); s.innerHTML = err ? msg : '<span class="orb"></span>' + msg; }
+
+async function fetchJson(url, opts = {}, { tries = 4, label = "" } = {}) {
+  let last;
+  for (let i = 0; i < tries; i++) {
+    try {
+      const r = await fetch(url, opts);
+      if (r.status === 429 || r.status >= 500) {
+        last = new Error(label + " HTTP " + r.status);
+        const wait = [1500, 4000, 9000, 15000][i] || 15000;
+        if (label) status(label + " is busy (rate limit). Becky is shuffling slower… retrying in " + Math.round(wait / 1000) + "s");
+        await sleep(wait); continue;
+      }
+      if (!r.ok) { const e = new Error(label + " HTTP " + r.status); e.status = r.status; throw e; }
+      return await r.json();
+    } catch (e) { last = e; if (e.status && e.status < 500 && e.status !== 429) throw e; await sleep(800 * (i + 1)); }
+  }
+  throw last;
+}
+// response cache (default 2 min, localStorage so it survives reloads) + in-flight de-duplication, to save API credits
+const memCache = new Map(); const inflight = new Map();
+function cacheGet(key, ttl) {
+  const now = Date.now(); const m = memCache.get(key); if (m && now - m.t < ttl) return m;
+  try { const c = JSON.parse(localStorage.getItem("c:" + key) || "null"); if (c && now - c.t < ttl) { memCache.set(key, c); return c; } } catch {}
+  return null;
+}
+function cacheSet(key, v) {
+  const c = { t: Date.now(), v }; memCache.set(key, c);
+  try { localStorage.setItem("c:" + key, JSON.stringify(c)); } catch { try { for (const k of Object.keys(localStorage)) if (k.startsWith("c:")) localStorage.removeItem(k); } catch {} }
+}
+async function cached(key, fn, ttl = 120000) {
+  const hit = cacheGet(key, ttl); if (hit) return hit.v;
+  if (inflight.has(key)) return inflight.get(key);
+  const p = (async () => { try { const v = await fn(); cacheSet(key, v); return v; } finally { inflight.delete(key); } })();
+  inflight.set(key, p); return p;
+}
+
+// ---------- wallet balances ----------
+async function rpcCall(url, method, params) {
+  const j = await fetchJson(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) }, { tries: 2 });
+  if (j.error) throw new Error("RPC " + (j.error.message || j.error.code));
+  return j.result;
+}
+async function holdingsViaRpc(url, owner) {
+  const [sol, ...progs] = await Promise.all([rpcCall(url, "getBalance", [owner]), ...TOKEN_PROGRAMS.map((p) => rpcCall(url, "getTokenAccountsByOwner", [owner, { programId: p }, { encoding: "jsonParsed" }]))]);
+  const out = {};
+  for (const res of progs) for (const a of res.value || []) { const i = a.account.data.parsed.info; const amt = Number(i.tokenAmount.uiAmountString || i.tokenAmount.uiAmount || 0); if (amt > 0) out[i.mint] = { amount: (out[i.mint]?.amount || 0) + amt, decimals: i.tokenAmount.decimals }; }
+  return { sol: (sol.value || 0) / 1e9, tokens: out, source: "Solana RPC" };
+}
+async function holdingsViaJupiter(owner) {
+  const j = await fetchJson("https://lite-api.jup.ag/ultra/v1/holdings/" + owner, {}, { tries: 3 });
+  const out = {};
+  for (const [mint, accs] of Object.entries(j.tokens || {})) { let amt = 0, dec = 0; for (const a of accs) { amt += Number(a.uiAmount || 0); dec = a.decimals; } if (amt > 0) out[mint] = { amount: amt, decimals: dec }; }
+  return { sol: Number(j.uiAmount || 0), tokens: out, source: "Jupiter" };
+}
+async function getHoldings(owner) {
+  return cached("h:" + owner, async () => {
+    const tries = [];
+    if (CFG.rpcUrl) tries.push(() => holdingsViaRpc(CFG.rpcUrl, owner));
+    tries.push(() => holdingsViaJupiter(owner));
+    tries.push(() => holdingsViaRpc("https://api.mainnet-beta.solana.com", owner));
+    let err;
+    for (const t of tries) { try { return await t(); } catch (e) { err = e; console.warn("holdings source failed", e); } }
+    throw err || new Error("no balance source");
+  });
+}
+
+// ---------- CoinGecko onchain market data ----------
+async function cgTokens(mints) {
+  const out = {};
+  for (let i = 0; i < mints.length; i += CG.batch) {
+    const chunk = mints.slice(i, i + CG.batch);
+    const j = await cgFetch("/networks/solana/tokens/multi/" + chunk.join(",") + "?include=top_pools", "cg:" + [...chunk].sort().join(","));
+    const pools = {}; for (const p of j.included || []) pools[p.id] = p;
+    for (const d of j.data || []) {
+      const a = d.attributes; const poolId = d.relationships?.top_pools?.data?.[0]?.id; const pool = pools[poolId];
+      const isBase = pool && pool.relationships?.base_token?.data?.id === d.id;
+      out[a.address] = {
+        mint: a.address, symbol: (a.symbol || "?").replace(/^\$/, ""), name: a.name, price: Number(a.price_usd) || 0,
+        fdv: Number(a.fdv_usd) || null, mcap: Number(a.market_cap_usd) || null, liq: Number(a.total_reserve_in_usd) || 0,
+        vol24: Number(a.volume_usd?.h24) || 0, image: a.image_url, cgId: a.coingecko_coin_id,
+        pool: poolId ? poolId.replace("solana_", "") : null, poolIsBase: !!isBase,
+        ch: isBase ? numMap(pool.attributes.price_change_percentage) : null,
+        tx: isBase ? pool.attributes.transactions?.h24 : null,
+      };
+    }
+  }
+  return out;
+}
+const numMap = (o) => { const r = {}; for (const k in o || {}) r[k] = Number(o[k]); return r; };
+// When the token is the quote side of its top pool (SOL, stables, some others) find a pool where it is the base.
+async function fixChange(t) {
+  if (t.ch) return;
+  try {
+    if (t.mint === WSOL) {
+      const j = await cgFetch("/networks/solana/pools/" + SOL_USDC_POOL, "pool:" + SOL_USDC_POOL);
+      t.ch = numMap(j.data.attributes.price_change_percentage); return;
+    }
+    const j = await cgFetch("/networks/solana/tokens/" + t.mint + "/pools?page=1", "tp:" + t.mint);
+    const p = (j.data || []).find((p) => p.relationships?.base_token?.data?.id === "solana_" + t.mint);
+    t.ch = p ? numMap(p.attributes.price_change_percentage) : { h24: 0, h6: 0, h1: 0 };
+  } catch { t.ch = { h24: 0, h6: 0, h1: 0 }; }
+}
+// Spam-heavy wallets (hundreds of airdrops): pre-rank with Jupiter token search, then price the top ones on CoinGecko.
+async function preRank(tokens) {
+  const mints = Object.keys(tokens);
+  const est = {};
+  const batches = []; for (let i = 0; i < Math.min(mints.length, 900); i += 100) batches.push(mints.slice(i, i + 100));
+  // two at a time, with retries, to stay friendly with Jupiter's public rate limit
+  for (let i = 0; i < batches.length; i += 2) await Promise.all(batches.slice(i, i + 2).map(async (b) => { try { const r = await fetchJson("https://lite-api.jup.ag/tokens/v2/search?query=" + b.join(","), {}, { tries: 4 }); for (const t of r) if (tokens[t.id]) est[t.id] = Math.min((t.usdPrice || 0) * tokens[t.id].amount, (t.liquidity || 0) * 0.3); } catch (e) { console.warn(e); } }));
+  const pinned = [WSOL, BECKY].filter((m) => tokens[m]);
+  return [...pinned, ...mints.filter((m) => !pinned.includes(m)).sort((a, b) => (est[b] || 0) - (est[a] || 0))];
+}
+
+// ---------- the reading engine ----------
+let CARDS = [];
+const C = (name) => CARDS.find((c) => c.name === name);
+// Each entry: card, reversed?, lines. {s}=symbol {c}=24h change {a}=abs change {v}=24h volume {l}=liquidity {u}=your bag in USD
+const DECK = {
+  moon: [ // >= +40%
+    ["The Sun", 0, ["{s} {c} in a day. The Sun is out, darling. Take profit before it sets.", "You're up {c}. Screenshot it now. This light doesn't last."]],
+    ["Wheel of Fortune", 0, ["The wheel spun your way: {c}. It keeps spinning, darling. Sell some.", "{c} today. Luck, not skill. Becky can tell."]],
+    ["The Chariot", 0, ["Full send, {c}. Steer it home before the wheels come off."]],
+  ],
+  pump: [ // +12..40
+    ["The Chariot", 0, ["{c} and charging. Momentum's yours. Don't get cocky.", "Driving {c} today. Stay in your lane and ride."]],
+    ["The Magician", 0, ["{c}. You actually picked one. Becky's mildly impressed.", "Turned nothing into {c}. Magic. Or luck. Same thing."]],
+    ["Strength", 0, ["Up {c} and holding. Strong hands get paid. This time."]],
+  ],
+  green: [ // +3..12
+    ["The Star", 0, ["{c}. Quiet hope, darling. Keep it, don't ape more.", "Up {c}. A little light in a dark wallet."]],
+    ["The Empress", 0, ["Growing {c}. Water it, don't dig it up to check."]],
+    ["Temperance", 0, ["Steady {c}. Mildly boring. Don't touch it."]],
+  ],
+  flatDead: [ // -3..3, no volume
+    ["The Hanged Man", 0, ["Flatlined. Your bag is meditating. Wait.", "{v} volume today. Even the chart is hanging upside down."]],
+    ["The Hermit", 0, ["Nobody's trading this. You're alone with your lantern, darling."]],
+    ["Temperance", 1, ["Nothing moved. Nothing will. Becky checked."]],
+  ],
+  flat: [ // -3..3 with volume
+    ["Temperance", 0, ["{c}. Slow, steady, mildly boring. Don't touch it."]],
+    ["Justice", 0, ["{c} on {v} volume. Fairly priced. How tragic for a degen."]],
+    ["The High Priestess", 0, ["Flat at {c}, but someone knows something. Watch, don't chase."]],
+  ],
+  red: [ // -12..-3
+    ["The Moon", 0, ["Down {a}%. Fog everywhere. You're holding on vibes, darling.", "{c}. The Moon says you're lying to yourself a little."]],
+    ["The Hanged Man", 1, ["{c} and you're still waiting for a sign. This is the sign."]],
+    ["Justice", 1, ["{c}. The market judged it. You didn't like the verdict."]],
+  ],
+  dump: [ // -40..-12
+    ["Death", 0, ["{c}. Not the end, darling. Just the end of your profits.", "Down {a}%. Something died today. Hopefully not your rent."]],
+    ["The Tower", 1, ["{c}. The tower's cracking. Get out or get comfy."]],
+    ["The Devil", 0, ["{c} and you still won't sell. The Devil loves a bagholder."]],
+  ],
+  rekt: [ // <= -40
+    ["The Tower", 0, ["{c}. The Tower fell. You were inside it, darling.", "Down {a}% in a day. Everything burns. Pour one out."]],
+    ["Death", 0, ["{c}. Rest in peace. Becky will light a candle."]],
+    ["The Devil", 1, ["{c}. Break the chains, darling. It's not coming back today."]],
+  ],
+  ghost: [ // tiny liquidity
+    ["The Moon", 1, ["{l} liquidity. This isn't a bag, it's a ghost story.", "Illiquid at {l}. You can look, but you can't leave."]],
+    ["The Fool", 1, ["{l} liquidity, {v} volume. Darling, who sold you this?"]],
+    ["The Hermit", 1, ["Liquidity {l}. Even the Hermit won't live this far out."]],
+  ],
+  stable: [
+    ["Justice", 0, ["Stablecoins at a tarot reading? You brought a savings account, darling."]],
+    ["The Emperor", 0, ["{u} sitting still. Disciplined. Boring. Probably right."]],
+    ["Temperance", 0, ["Dry powder. Becky respects it, but she's yawning."]],
+  ],
+  sol: [
+    ["The Emperor", 0, ["SOL is the throne, darling. {c} and still king."]],
+    ["The World", 0, ["Holding SOL {c}. You bet on the whole world. Respect."]],
+  ],
+  empty: [["The Hermit", 0, ["An empty slot. Even the Hermit carries a lantern, darling."]], ["The Fool", 0, ["An empty slot. Even the Fool brings a bag, darling."]], ["The Moon", 0, ["Nothing here but moonlight. Fill it or forget it."]]],
+};
+// $BECKY: always upright, always favorable.
+const BECKY_DECK = {
+  dip: [["The Hermit", ["Quiet before the crowd finds it. You're early, not wrong. Hold the lantern."]], ["The Star", ["Down {a}%? That's a discount, darling. The Star says the light's coming."]], ["The Fool", ["Every legend starts at the bottom of a chart. You're early."]]],
+  flat: [["The High Priestess", ["Low volume, high secrets. The quiet ones always run."]], ["The Hanged Man", ["Calm before the crowd. Becky's just stretching."]], ["Strength", ["Holding steady at {c}. Diamond paws, darling."]]],
+  up: [["The Sun", ["Up {c}. Becky told you. Becky always tells you."]], ["The Magician", ["{c} and climbing. Pure manifestation, darling."]], ["The World", ["{c}. The whole world's about to find out."]]],
+  notHeld: [["The Star", ["The bag you don't have yet. Becky's saving you a seat, darling."]], ["The Fool", ["Not in your wallet yet. Every legend starts early."]]],
+};
+
+function bucket(t, ch) {
+  if (STABLES.has(t.symbol.toUpperCase()) || (Math.abs(t.price - 1) < 0.03 && Math.abs(ch) < 1)) return "stable";
+  if (t.mint === WSOL && ch > -12 && ch < 12) return "sol";
+  if (t.liq < 3000) return "ghost";
+  if (ch >= 40) return "moon"; if (ch >= 12) return "pump"; if (ch >= 3) return "green";
+  if (ch > -3) return t.vol24 < Math.max(500, t.liq * 0.02) ? "flatDead" : "flat";
+  if (ch > -12) return "red"; if (ch > -40) return "dump"; return "rekt";
+}
+function fill(line, t, ch) {
+  return line.replaceAll("{s}", "$" + t.symbol).replaceAll("{c}", fmtPct(ch)).replaceAll("{a}", Math.abs(ch).toFixed(Math.abs(ch) < 10 ? 1 : 0))
+    .replaceAll("{v}", fmtUsd(t.vol24)).replaceAll("{l}", fmtUsd(t.liq)).replaceAll("{u}", fmtUsd(t.usd));
+}
+function readToken(t, seed, ch, used) {
+  if (t.mint === BECKY) {
+    const grp = t.notHeld ? BECKY_DECK.notHeld : ch <= -1 ? BECKY_DECK.dip : ch < 2 ? BECKY_DECK.flat : BECKY_DECK.up;
+    const opts = grp.filter(([n]) => !used.has(n)); const [name, lines] = pick(opts.length ? opts : grp, seed);
+    return { card: C(name), rev: false, line: fill(pick(lines, seed >>> 3), t, ch), becky: true };
+  }
+  const grp = DECK[t.empty ? "empty" : bucket(t, ch)];
+  const opts = grp.filter(([n]) => !used.has(n)); const [name, rev, lines] = pick(opts.length ? opts : grp, seed);
+  return { card: C(name), rev: !!rev, line: fill(pick(lines, seed >>> 3), t, ch) };
+}
+function verdict(items, seed) {
+  const real = items.filter((i) => !i.t.empty && !i.t.notHeld);
+  if (!real.length) return "Verdict: empty wallet energy.";
+  const chs = real.map((i) => i.ch); const ups = chs.filter((c) => c > 3).length, downs = chs.filter((c) => c < -3).length;
+  const avg = chs.reduce((a, b) => a + b, 0) / chs.length;
+  if (real.every((i) => i.t.mint === BECKY)) return "Verdict: impeccable taste, darling.";
+  if (avg > 20) return pick(["Verdict: insufferable. You'll be unbearable at dinner.", "Verdict: main character. For today."], seed);
+  if (ups && downs) return pick(["Verdict: one winner carrying hostages.", "Verdict: mid-curve chaos."], seed);
+  if (avg < -15) return pick(["Verdict: down bad, darling. But still here.", "Verdict: thoughts and prayers."], seed);
+  if (downs) return pick(["Verdict: bleeding politely.", "Verdict: cope is a strategy, apparently."], seed);
+  if (ups) return pick(["Verdict: quietly winning. Suspicious.", "Verdict: green enough to be annoying."], seed);
+  return pick(["Verdict: flatline fashion.", "Verdict: your wallet is napping."], seed);
+}
+
+// ---------- flows ----------
+let current = null; // { title, sub, items, who }
+// a $900K bag in a $90K pool is not $900K, darling: rank by what you could plausibly sell
+const credible = (t) => Math.min(t.usd, t.liq * 0.3);
+async function readWallet(owner) {
+  status("Becky is peeking into " + short(owner) + "…");
+  const h = await getHoldings(owner);
+  const tokens = { ...h.tokens };
+  if (h.sol > 0.001) tokens[WSOL] = { amount: (tokens[WSOL]?.amount || 0) + h.sol, decimals: 9 };
+  for (const m of Object.keys(tokens)) if (tokens[m].decimals === 0) delete tokens[m]; // NFTs & junk
+  let mints = Object.keys(tokens);
+  if (!mints.length && !h.tokens) throw new Error("empty");
+  if (mints.length > 29) { status("That's " + mints.length + " tokens, darling. Sorting the treasure from the airdrop trash…"); mints = await preRank(tokens); }
+  const want = mints.slice(0, 29);
+  if (tokens[BECKY] && !want.includes(BECKY)) want.push(BECKY); // always price $BECKY if the wallet holds it
+  else if (!tokens[BECKY] && !want.includes(BECKY)) { if (want.length >= 29) want[want.length - 1] = BECKY; else want.push(BECKY); } // so we can always offer a $BECKY reading
+  // one multi-token call (<= 30 addresses) per reading
+  status("Pulling live prices from CoinGecko…");
+  const md = await cgTokens(want);
+  const priced = Object.values(md).filter((t) => tokens[t.mint]).map((t) => ({ ...t, amount: tokens[t.mint].amount, usd: tokens[t.mint].amount * t.price }))
+    .filter((t) => (t.usd >= 0.5 && t.liq >= 1000) || t.mint === BECKY).sort((a, b) => credible(b) - credible(a));
+  let top = priced.slice(0, 3);
+  const beckyHeld = priced.find((t) => t.mint === BECKY);
+  if (beckyHeld && !top.includes(beckyHeld)) top = [...top.slice(0, 2), beckyHeld];
+  if (top.length < 3 && !beckyHeld && md[BECKY]) top.push({ ...md[BECKY], amount: 0, usd: 0, notHeld: true });
+  while (top.length < 3) top.push({ mint: "empty" + top.length, symbol: "EMPTY", empty: true, liq: 0, vol24: 0, price: 0 });
+  await Promise.all(top.filter((t) => !t.empty).map(fixChange));
+  const seedBase = owner + "|" + today();
+  const used = new Set();
+  const items = top.map((t, i) => { const ch = t.empty ? 0 : t.ch?.h24 ?? 0; const r = readToken(t, hash(seedBase + "|" + t.mint), ch, used); used.add(r.card.name); return { t, ch, label: t.empty ? "EMPTY SLOT" : "$" + t.symbol, ...r }; });
+  const nHeld = priced.length;
+  return { kind: "wallet", who: owner, title: "BECKY READ MY BAGS", sub: "3 cards. 3 bags. no mercy.", verdict: verdict(items, hash(seedBase)), items,
+    meta: nHeld + " priced bag" + (nHeld === 1 ? "" : "s") + " in " + short(owner) + " · balances: " + h.source };
+}
+async function readTokenSpread(mint) {
+  status("Pulling live data from CoinGecko…");
+  const md = await cgTokens([mint]); const t = md[mint]; if (!t) throw new Error("token-not-found");
+  await fixChange(t);
+  const frames = [["Last 24h", t.ch.h24], ["Last 6h", t.ch.h6], ["Last hour", t.ch.h1]];
+  const used = new Set(); const seedBase = mint + "|" + today();
+  const items = frames.map(([lbl, ch], i) => { const r = readToken(t, hash(seedBase + i), ch || 0, used); used.add(r.card.name); return { t, ch: ch || 0, label: "$" + t.symbol + " · " + lbl, chLabel: lbl, ...r }; });
+  const v = mint === BECKY ? "Verdict: early. Obviously." : verdict(items.slice(0, 1), hash(seedBase));
+  return { kind: "token", who: mint, title: "BECKY READ $" + t.symbol.toUpperCase(), sub: "past · present · right now", verdict: v, items,
+    meta: "$" + t.symbol + " · price " + fmtUsd(t.price) + " · liq " + fmtUsd(t.liq) + " · 24h vol " + fmtUsd(t.vol24) };
+}
+
+async function run(input, mode) {
+  input = (input || "").trim();
+  if (!isAddr(input)) { status("That doesn't look like a Solana address, darling. Try again.", true); return; }
+  setBusy(true); $("#reading").hidden = true;
+  try {
+    let r;
+    if (mode === "token") r = await readTokenSpread(input);
+    else {
+      try { r = await readWallet(input); }
+      catch (e) { if (String(e.message).includes("empty")) r = await readTokenSpread(input); else throw e; }
+      // a wallet with nothing priced might actually be a token mint
+      if (r.items.every((i) => i.t.empty || i.t.notHeld)) { try { r = await readTokenSpread(input); } catch {} }
+    }
+    current = r; status(""); render(r);
+    const u = new URL(location.href); u.search = ""; u.searchParams.set(r.kind === "token" ? "t" : "w", input); history.replaceState(null, "", u);
+  } catch (e) {
+    console.error(e);
+    status(String(e.message).includes("token-not-found") ? "Becky can't find that token on CoinGecko's onchain data." : String(e.message).includes("429") || String(e.message).includes("CoinGecko") ? "CoinGecko's free tier is catching its breath (rate limit). Wait ~30 seconds and tap Read again, darling." : "The cards got stuck (" + e.message + "). Try again in a moment.", true);
+  } finally { setBusy(false); }
+}
+function setBusy(b) { document.querySelectorAll("#walletForm button").forEach((x) => (x.disabled = b)); }
+
+// ---------- render + flip ----------
+function render(r) {
+  $("#readingFor").textContent = r.meta;
+  $("#verdict").textContent = "";
+  const ol = $("#spread"); ol.innerHTML = "";
+  r.items.forEach((it, i) => {
+    const li = document.createElement("li"); li.className = "slot";
+    const chTxt = it.t.empty ? "" : it.t.notHeld ? '<span class="tag">not held… yet</span>' : '<span class="chg ' + cls(it.ch) + '">' + fmtPct(it.ch) + "</span> " + (it.chLabel ? "" : "today");
+    li.innerHTML = '<div class="flip" aria-label="Flip card ' + (i + 1) + '"><div class="flip-in"><div class="face back"><span>✶</span></div><div class="face front' + (it.rev ? " rev" : "") + '"><img alt="' + it.card.name + '" src="art/' + it.card.stem + '.jpg"></div></div></div>' +
+      '<div class="txt"><p class="tok">' + esc(it.t.empty ? "EMPTY SLOT" : it.label) + " " + chTxt + "</p>" +
+      '<p class="cname">' + it.card.name + (it.rev ? " (Reversed)" : "") + (it.becky ? '<span class="tag">Becky approved*</span>' : "") + "</p>" +
+      '<p class="line">' + esc(it.line) + "</p>" +
+      (it.t.empty ? "" : '<p class="meta">' + (it.t.usd ? "your bag " + fmtUsd(it.t.usd) + (it.t.usd > it.t.liq ? " (on paper)" : "") + " · " : "") + "liq " + fmtUsd(it.t.liq) + " · vol " + fmtUsd(it.t.vol24) + "</p>") + "</div>";
+    li.querySelector(".flip").addEventListener("click", () => li.classList.add("flipped"));
+    ol.appendChild(li);
+  });
+  $("#bias").hidden = !r.items.some((i) => i.becky);
+  $("#shareBox").hidden = true; $("#reading").hidden = false;
+  $("#reading").scrollIntoView({ behavior: "smooth", block: "start" });
+  const slots = [...ol.children];
+  (async () => {
+    for (const s of slots) { await sleep(900); s.classList.add("flipped"); }
+    await sleep(700); $("#verdict").textContent = r.verdict;
+    await buildShare(r);
+  })();
+}
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+
+// ---------- share image (1080x1920, same-origin art => no canvas taint) ----------
+const imgCache = {};
+function loadImg(src) { return imgCache[src] || (imgCache[src] = new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = src; })); }
+function wrap(ctx, text, maxW) { const words = text.split(" "); const lines = []; let cur = ""; for (const w of words) { const t = cur ? cur + " " + w : w; if (ctx.measureText(t).width > maxW && cur) { lines.push(cur); cur = w; } else cur = t; } if (cur) lines.push(cur); return lines; }
+async function drawStory(r) {
+  try { await document.fonts.load('800 60px Cinzel'); } catch {}
+  const W = 1080, H = 1920, cv = document.createElement("canvas"); cv.width = W; cv.height = H; const x = cv.getContext("2d");
+  const g = x.createLinearGradient(0, 0, 0, H); g.addColorStop(0, "#120a24"); g.addColorStop(1, "#3b0d4a"); x.fillStyle = g; x.fillRect(0, 0, W, H);
+  x.fillStyle = "rgba(255,255,255,.5)"; for (let i = 0; i < 70; i++) { const s = hash("s" + i); x.fillRect(s % W, (s >>> 11) % H, 2, 2); }
+  x.textAlign = "center"; x.fillStyle = "#f7c95c"; x.font = "800 " + (r.title.length > 18 ? 66 : 78) + "px Cinzel, serif"; x.fillText(r.title, W / 2, 120);
+  x.fillStyle = "#cbb8ea"; x.font = "36px system-ui, sans-serif"; x.fillText(r.sub, W / 2, 178);
+  x.fillStyle = "#ffdf8a"; x.font = "italic 600 38px system-ui, sans-serif"; x.fillText(r.verdict, W / 2, 246);
+  const top0 = 290, rowH = 470, cw = 300, chh = 400;
+  for (let i = 0; i < r.items.length; i++) {
+    const it = r.items[i], y = top0 + i * rowH; const im = await loadImg("art/" + it.card.stem + ".jpg");
+    x.save(); x.shadowColor = "rgba(0,0,0,.6)"; x.shadowBlur = 30; x.fillStyle = "#000"; x.fillRect(60, y, cw, chh); x.restore();
+    if (it.rev) { x.save(); x.translate(60 + cw, y + chh); x.rotate(Math.PI); x.drawImage(im, 0, 0, cw, chh); x.restore(); } else x.drawImage(im, 60, y, cw, chh);
+    x.strokeStyle = "#f7c95c"; x.lineWidth = 3; x.strokeRect(60, y, cw, chh);
+    const tx = 410, maxW = W - tx - 60; x.textAlign = "left";
+    x.font = "800 50px system-ui, sans-serif"; x.fillStyle = "#fff";
+    const tok = it.t.empty ? "EMPTY SLOT" : it.label; let ty = y + 90; x.fillText(tok, tx, ty);
+    if (!it.t.empty) { ty += 58; x.font = "700 40px system-ui, sans-serif"; if (it.t.notHeld) { x.fillStyle = "#ffdf8a"; x.fillText("not held… yet", tx, ty); } else { x.fillStyle = it.ch > 0.5 ? "#7dffb2" : it.ch < -0.5 ? "#ff8fa8" : "#d7c9ff"; x.fillText(fmtPct(it.ch) + (it.chLabel ? "" : " today"), tx, ty); } }
+    ty += 64; x.fillStyle = "#f7c95c"; x.font = "700 42px Cinzel, serif"; x.fillText(it.card.name + (it.rev ? " (Rev.)" : "") + (it.becky ? " *" : ""), tx, ty);
+    x.fillStyle = "#e6dafa"; x.font = "36px system-ui, sans-serif"; ty += 56;
+    for (const ln of wrap(x, it.line, maxW).slice(0, 4)) { x.fillText(ln, tx, ty); ty += 46; }
+  }
+  x.textAlign = "center";
+  let fy = top0 + 3 * rowH + 30;
+  if (r.items.some((i) => i.becky)) { x.fillStyle = "#bba8d8"; x.font = "italic 28px system-ui, sans-serif"; x.fillText("* Becky is a little biased toward her own coin.", W / 2, fy); }
+  fy += 56; x.fillStyle = "#f7c95c"; x.font = "700 34px system-ui, sans-serif"; x.fillText("read your bags → " + location.host, W / 2, fy);
+  fy += 46; x.fillStyle = "#cbb8ea"; x.font = "26px ui-monospace, Menlo, monospace"; x.fillText("$BECKY " + BECKY, W / 2, fy);
+  fy += 40; x.font = "24px system-ui, sans-serif"; x.fillStyle = "#9f8cc0"; x.fillText("Powered by CoinGecko API · not financial advice", W / 2, fy);
+  return cv;
+}
+let shareBlob = null;
+async function buildShare(r) {
+  try {
+    const cv = await drawStory(r);
+    shareBlob = await new Promise((res) => cv.toBlob(res, "image/png"));
+    $("#sharePreview").src = URL.createObjectURL(shareBlob);
+    const names = r.items.filter((i) => !i.t.empty).map((i) => (r.kind === "token" ? i.chLabel + ": " : (i.t.notHeld ? "$BECKY (soon) " : i.label + " ") + "= ") + i.card.name + (i.rev ? " (rev)" : "")).slice(0, 3).join("\n");
+    const text = (r.kind === "token" ? r.title.replace("BECKY READ", "Becky read") : "Becky read my bags 🔮") + "\n\n" + names + "\n\n" + r.verdict + "\n\nGet yours:";
+    $("#xBtn").href = "https://x.com/intent/tweet?text=" + encodeURIComponent(text) + "&url=" + encodeURIComponent(location.origin + location.pathname);
+    $("#shareBox").hidden = false;
+    window.__shareReady = true;
+  } catch (e) { console.error("share render failed", e); }
+}
+$("#dlBtn").onclick = () => { if (!shareBlob) return; const a = document.createElement("a"); a.href = URL.createObjectURL(shareBlob); a.download = "becky-read-my-bags.png"; a.click(); };
+$("#shareBtn").onclick = async () => {
+  if (!shareBlob) return; const file = new File([shareBlob], "becky-read-my-bags.png", { type: "image/png" });
+  if (navigator.canShare && navigator.canShare({ files: [file] })) { try { await navigator.share({ files: [file], title: "Becky read my bags", text: "Becky read my bags 🔮 " + location.origin + location.pathname }); } catch {} }
+  else { $("#dlBtn").click(); toast("Saved! Post it to your story, darling."); }
+};
+$("#againBtn").onclick = () => { $("#wallet").value = ""; $("#reading").hidden = true; window.scrollTo({ top: 0, behavior: "smooth" }); $("#wallet").focus(); };
+$("#copyCa").onclick = async () => { try { await navigator.clipboard.writeText(BECKY); toast("CA copied 💜"); } catch { const r = document.createRange(); r.selectNode($("#ca")); getSelection().removeAllRanges(); getSelection().addRange(r); toast("Select & copy, darling"); } };
+
+// ---------- Daily Pull ----------
+const DAILY_TOKENS = [
+  ["SOL", WSOL], ["BONK", "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263"], ["WIF", "EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm"],
+  ["JUP", "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN"], ["BECKY", BECKY], ["POPCAT", "7GCihgDB8fe6KNjn2MYtkzZcRjQy3t9GHdC8uHYmW2hr"],
+  ["JTO", "jtojtomepa8beP8AuQc6eXt5FriJwfFMwQx2v2f9mCL"],
+];
+const LS = { get: (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } }, set: (k, v) => localStorage.setItem(k, JSON.stringify(v)) };
+function dailyFor(day) {
+  const n = hash("daily|" + day); const [sym, mint] = DAILY_TOKENS[n % DAILY_TOKENS.length];
+  const call = mint === BECKY ? "UP" : (n >>> 8) % 2 ? "UP" : "DOWN";
+  const cardName = mint === BECKY ? "The Sun" : call === "UP" ? pick(["The Star", "The Sun", "The Chariot", "Wheel of Fortune"], n >>> 4) : pick(["The Tower", "The Moon", "Death", "The Hanged Man"], n >>> 4);
+  return { day, sym, mint, call, card: cardName };
+}
+// Daily Pull price: one light multi call (no top pools), cached 10 minutes
+async function priceOf(mint) { const j = await cgFetch("/networks/solana/tokens/multi/" + mint, "d:" + mint, 600000); return Number(j.data?.[0]?.attributes?.price_usd) || 0; }
+async function resolvePending(state) {
+  const p = state.pending; if (!p || Date.now() - p.lockedAt < 20 * 3600e3) return;
+  const now = await priceOf(p.mint); if (!now) return;
+  const wentUp = now > p.priceAtLock; const beckyRight = (p.call === "UP") === wentUp; const userRight = p.agree ? beckyRight : !beckyRight;
+  state.streak = userRight ? (state.streak || 0) + 1 : 0; state.best = Math.max(state.best || 0, state.streak);
+  state.played = (state.played || 0) + 1; state.wins = (state.wins || 0) + (userRight ? 1 : 0); state.beckyWins = (state.beckyWins || 0) + (beckyRight ? 1 : 0);
+  state.last = { ...p, priceNow: now, wentUp, userRight, beckyRight }; state.pending = null; LS.set("daily", state);
+}
+async function renderDaily() {
+  const box = $("#daily"); const state = LS.get("daily", {});
+  try { await resolvePending(state); } catch (e) { console.warn(e); }
+  const d = dailyFor(today()); const card = C(d.card);
+  const locked = state.pending && state.pending.day === d.day;
+  const last = state.last ? '<p class="muted">Last call: $' + state.last.sym + " went " + (state.last.wentUp ? "UP" : "DOWN") + " · Becky was " + (state.last.beckyRight ? "right 😌" : "wrong (she'll deny it)") + " · you " + (state.last.userRight ? "called it ✅" : "missed ❌") + "</p>" : "";
+  box.innerHTML = '<p class="muted">Today\'s pull · ' + d.day + "</p>" + '<img src="art/' + card.stem + '.jpg" alt="' + card.name + '">' +
+    '<p class="q">$' + d.sym + " by tomorrow?</p>" + '<p class="call">Becky pulled <b>' + card.name + "</b> and says <b class=\"" + (d.call === "UP" ? "up" : "down") + '">' + d.call + "</b>. Definitively.</p>" +
+    (locked ? '<p>You locked in: <b>' + (state.pending.agree ? "Agree" : "Disagree") + "</b>. Come back tomorrow to see who was right.</p>"
+      : '<div class="choose"><button class="btn gold" id="agreeBtn">Agree 🤝</button><button class="btn" id="disBtn">Disagree 🙅</button></div>') +
+    '<div class="stats"><div><b>' + (state.streak || 0) + "</b>streak</div><div><b>" + (state.best || 0) + "</b>best</div><div><b>" + (state.wins || 0) + "/" + (state.played || 0) + "</b>your calls</div></div>" + last +
+    (d.mint === BECKY ? '<p class="muted" style="font-size:12px">*Becky is always bullish on herself.</p>' : "");
+  const lock = async (agree) => { try { const price = await priceOf(d.mint); if (!price) throw new Error("no price"); state.pending = { ...d, agree, priceAtLock: price, lockedAt: Date.now() }; LS.set("daily", state); toast("Locked in. See you tomorrow, darling."); renderDaily(); } catch { toast("CoinGecko is busy, try again in a sec"); } };
+  $("#agreeBtn") && ($("#agreeBtn").onclick = () => lock(true)); $("#disBtn") && ($("#disBtn").onclick = () => lock(false));
+  const b = $("#streakBadge"); if (state.streak) { b.hidden = false; b.textContent = "🔥" + state.streak; } else b.hidden = true;
+}
+
+// ---------- wire up ----------
+document.querySelectorAll(".tab").forEach((t) => (t.onclick = () => {
+  document.querySelectorAll(".tab").forEach((x) => x.classList.toggle("active", x === t));
+  $("#tab-read").hidden = t.dataset.tab !== "read"; $("#tab-daily").hidden = t.dataset.tab !== "daily";
+  if (t.dataset.tab === "daily") renderDaily();
+}));
+$("#walletForm").onsubmit = (e) => { e.preventDefault(); run($("#wallet").value); };
+$("#demoBtn").onclick = () => { const w = DEMO_WALLETS[hash(today() + Math.random()) % DEMO_WALLETS.length]; $("#wallet").value = w; run(w); };
+$("#beckyBtn").onclick = () => { $("#wallet").value = BECKY; run(BECKY, "token"); };
+
+(async () => {
+  CARDS = await (await fetch("cards.json")).json();
+  CARDS.forEach((c) => loadImg("art/" + c.stem + ".jpg").catch(() => {}));
+  const s = JSON.parse(LS.get("daily", {}) ? JSON.stringify(LS.get("daily", {})) : "{}"); if (s.streak) { const b = $("#streakBadge"); b.hidden = false; b.textContent = "🔥" + s.streak; }
+  if (qs.get("w")) { $("#wallet").value = qs.get("w"); run(qs.get("w")); }
+  else if (qs.get("t")) { $("#wallet").value = qs.get("t"); run(qs.get("t"), "token"); }
+  window.__ready = true;
+})();

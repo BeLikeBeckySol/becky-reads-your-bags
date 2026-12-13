@@ -1,0 +1,178 @@
+[
+{
+"id": 0,
+"stem": "00-the-fool",
+"name": "The Fool",
+"numeral": "0",
+"up": "New beginnings and a leap of faith. Becky reads fresh narratives and newly opened perp or prediction markets, where excitement can run ahead of experience.",
+"rev": "Recklessness or hesitation, a leap without looking. Becky reads ignored risk in leveraged perps and fast prediction markets, or a start held back by fear."
+},
+{
+"id": 1,
+"stem": "01-the-magician",
+"name": "The Magician",
+"numeral": "I",
+"up": "Manifestation, skill and focused will. Becky reads a market where planning and conviction matter, in perps and prediction markets alike.",
+"rev": "Manipulation, trickery, illusion. Becky reads hype and misleading narratives distorting perps and prediction markets; look closer."
+},
+{
+"id": 2,
+"stem": "02-the-high-priestess",
+"name": "The High Priestess",
+"numeral": "II",
+"up": "Intuition and hidden knowledge. Becky reads quiet positioning and unread on-chain flows, with odds the crowd hasn't priced yet.",
+"rev": "Secrets, ignored intuition, hidden motives. Becky reads chatter and rumor burying the signal in crypto and prediction markets."
+},
+{
+"id": 3,
+"stem": "03-the-empress",
+"name": "The Empress",
+"numeral": "III",
+"up": "Abundance, nurturing, growth. Becky reads healthy liquidity and thriving ecosystems, growth that is tended patiently.",
+"rev": "Creative block or neglect, abundance stalled. Becky reads thin liquidity or over-reliance on one narrative in crypto."
+},
+{
+"id": 4,
+"stem": "04-the-emperor",
+"name": "The Emperor",
+"numeral": "IV",
+"up": "Authority, structure, stability. Becky reads established trends and disciplined frameworks bringing order to perps and prediction markets.",
+"rev": "Rigidity, domination, lost discipline. Becky reads over-leveraged control or stubborn refusal to adapt shaking the market."
+},
+{
+"id": 5,
+"stem": "05-the-hierophant",
+"name": "The Hierophant",
+"numeral": "V",
+"up": "Tradition, institutions, shared belief. Becky reads the consensus narrative and institutional tone shaping crypto and prediction markets.",
+"rev": "Challenging convention, rebellion against doctrine. Becky reads contrarian views questioning the consensus in perps and prediction markets."
+},
+{
+"id": 6,
+"stem": "06-the-lovers",
+"name": "The Lovers",
+"numeral": "VI",
+"up": "Union, harmony, meaningful choices. Becky reads correlated moves and partnerships, or a fork between two market paths.",
+"rev": "Disharmony, imbalance, misaligned values. Becky reads diverging correlations and conflicted signals across perps and prediction markets."
+},
+{
+"id": 7,
+"stem": "07-the-chariot",
+"name": "The Chariot",
+"numeral": "VII",
+"up": "Determination, willpower, victory. Becky reads a trend pushing through resistance on conviction in crypto and perps.",
+"rev": "Lack of direction, aggression, lost control. Becky reads choppy action or over-aggressive leverage sending perps off course."
+},
+{
+"id": 8,
+"stem": "08-strength",
+"name": "Strength",
+"numeral": "VIII",
+"up": "Inner strength, courage, patience. Becky reads composure under pressure, steady nerves through volatility in perps.",
+"rev": "Self-doubt, weakness, raw emotion. Becky reads fear and emotional reactions driving erratic moves in crypto and prediction markets."
+},
+{
+"id": 9,
+"stem": "09-the-hermit",
+"name": "The Hermit",
+"numeral": "IX",
+"up": "Introspection, solitude, inner guidance. Becky reads stepping back from noise to study charts, on-chain data and odds.",
+"rev": "Isolation, withdrawal, losing one's way. Becky reads thin participation and a lonely market cut off from perspective."
+},
+{
+"id": 10,
+"stem": "10-wheel-of-fortune",
+"name": "Wheel of Fortune",
+"numeral": "X",
+"up": "Cycles, turning points, destiny. Becky reads regime shifts and rotating odds in crypto and prediction markets.",
+"rev": "Resistance to change, bad luck, breaking cycles. Becky reads clinging to an old regime as conditions shift."
+},
+{
+"id": 11,
+"stem": "11-justice",
+"name": "Justice",
+"numeral": "XI",
+"up": "Fairness, truth, cause and effect. Becky reads fair resolutions and consequences catching up in prediction markets and perps.",
+"rev": "Unfairness, dishonesty, no accountability. Becky reads disputed resolutions and murky information in prediction markets."
+},
+{
+"id": 12,
+"stem": "12-the-hanged-man",
+"name": "The Hanged Man",
+"numeral": "XII",
+"up": "Pause, surrender, new perspective. Becky reads a market in suspension, sideways waiting before resolution.",
+"rev": "Stalling, resistance, indecision. Becky reads stalled momentum and positions stuck in limbo across perps and prediction markets."
+},
+{
+"id": 13,
+"stem": "13-death",
+"name": "Death",
+"numeral": "XIII",
+"up": "Endings, transformation, transition. Becky reads fading narratives and regimes ending, clearing the way for change in crypto.",
+"rev": "Resistance to change, stagnation. Becky reads clinging to a dead narrative or fading cycle, keeping the market stuck."
+},
+{
+"id": 14,
+"stem": "14-temperance",
+"name": "Temperance",
+"numeral": "XIV",
+"up": "Balance, moderation, patience. Becky reads measured exposure and patience between extremes across perps and prediction markets.",
+"rev": "Imbalance, excess, impatience. Becky reads over-leverage and swings between extremes unsettling perps and prediction markets."
+},
+{
+"id": 15,
+"stem": "15-the-devil",
+"name": "The Devil",
+"numeral": "XV",
+"up": "Bondage, temptation, materialism. Becky reads greed and leverage addiction, chains of over-commitment in crypto.",
+"rev": "Breaking free, releasing limiting beliefs. Becky reads deleveraging and stepping back from compulsive market behavior."
+},
+{
+"id": 16,
+"stem": "16-the-tower",
+"name": "The Tower",
+"numeral": "XVI",
+"up": "Sudden upheaval and revelation. Becky reads liquidation cascades and shocks revealing unstable structures in perps and crypto.",
+"rev": "Fear of change, delaying the inevitable. Becky reads pressure building and a needed reset avoided in perps and prediction markets."
+},
+{
+"id": 17,
+"stem": "17-the-star",
+"name": "The Star",
+"numeral": "XVII",
+"up": "Hope, inspiration, renewal. Becky reads renewed confidence and calm after turbulence in crypto.",
+"rev": "Despair, lack of faith, disconnection. Becky reads fading confidence and gloom over crypto and prediction markets."
+},
+{
+"id": 18,
+"stem": "18-the-moon",
+"name": "The Moon",
+"numeral": "XVIII",
+"up": "Illusion, fear, uncertainty. Becky reads unclear signals, rumor and distorted odds in crypto and prediction markets.",
+"rev": "Confusion lifting, hidden fears surfacing. Becky reads fog clearing and the market picture sharpening."
+},
+{
+"id": 19,
+"stem": "19-the-sun",
+"name": "The Sun",
+"numeral": "XIX",
+"up": "Joy, success, vitality. Becky reads confidence, bright sentiment and clear momentum across crypto.",
+"rev": "Temporary gloom or excessive optimism, light clouded. Becky reads muted enthusiasm or overconfidence overlooking risk."
+},
+{
+"id": 20,
+"stem": "20-judgement",
+"name": "Judgement",
+"numeral": "XX",
+"up": "Awakening, reckoning, rebirth. Becky reads markets reassessing past decisions and resolutions arriving.",
+"rev": "Self-doubt, ignoring the call. Becky reads lessons ignored and missed wake-up calls across crypto and perps."
+},
+{
+"id": 21,
+"stem": "21-the-world",
+"name": "The World",
+"numeral": "XXI",
+"up": "Completion, wholeness, accomplishment. Becky reads fulfilled narratives and resolved markets across crypto and prediction markets.",
+"rev": "Incompletion, delays, loose ends. Becky reads delayed resolutions and a cycle not yet closed."
+}
+]
