@@ -50,9 +50,9 @@ def ctype(path):
 def list_files():
     out = []
     for root, dirs, files in os.walk(PUB):
-        dirs[:] = [d for d in dirs if not d.startswith(".")]
+        dirs[:] = [d for d in dirs if not d.startswith(".") or d == ".herenow"]
         for fn in files:
-            if fn.startswith("."): continue
+            if fn.startswith(".") and not root.endswith(".herenow"): continue
             full = os.path.join(root, fn)
             rel = os.path.relpath(full, PUB).replace(os.sep, "/")
             b = open(full, "rb").read()
@@ -60,8 +60,19 @@ def list_files():
                         "hash": hashlib.sha256(b).hexdigest(), "_full": full})
     return sorted(out, key=lambda x: x["path"])
 
+def guard_no_secrets(files):
+    """Refuse to publish if any file contains the CoinGecko key (it must stay server-side)."""
+    kp = os.path.expanduser("~/.secrets/coingecko_demo_key")
+    if not os.path.exists(kp): return
+    k = open(kp).read().strip().encode()
+    if not k: return
+    for f in files:
+        if k in open(f["_full"], "rb").read():
+            raise SystemExit("refusing to publish: " + f["path"] + " contains the CoinGecko key")
+
 def main():
     files = list_files()
+    guard_no_secrets(files)
     manifest = [{k: v for k, v in f.items() if k != "_full"} for f in files]
     body = {"files": manifest, "displayName": "Becky Reads Your Bags",
             "displayDescription": "Solana wallet tarot: Becky pulls 3 cards and roasts your bags with live CoinGecko onchain data"}

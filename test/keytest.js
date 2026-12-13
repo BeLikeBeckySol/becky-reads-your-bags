@@ -1,13 +1,13 @@
 const puppeteer = require('puppeteer-core');
 const fs = require('fs');
-const KEY = fs.readFileSync(process.env.HOME + '/.secrets/coingecko_demo_key', 'utf8').trim();
+let KEY = ''; try { KEY = fs.readFileSync(process.env.HOME + '/.secrets/coingecko_demo_key', 'utf8').trim(); } catch {} // optional: only used to flag a leaked key in browser requests
 const sl = (ms) => new Promise(r => setTimeout(r, ms));
 (async () => {
   const [,, base, mode] = process.argv;
   const b = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'], headless: 'new' });
   const p = await b.newPage(); await p.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
   const reqs = [];
-  p.on('response', async r => { const u = r.url(); if (/coingecko|geckoterminal|jup\.ag|solana\.com/.test(u)) { const h = r.request().headers(); const k = h['x-cg-demo-api-key']; reqs.push(r.request().method() + ' ' + r.status() + ' ' + u.replace(/multi\/([^?]{0,12})[^?]*/, 'multi/$1...').slice(0,110) + ' key=' + (k === undefined ? 'none' : (k === KEY ? 'demo-key-ok' : 'other'))); } });
+  p.on('response', async r => { const u = r.url(); if (/coingecko|geckoterminal|\/cg\/|jup\.ag|solana\.com/.test(u)) { const h = r.request().headers(); const k = h['x-cg-demo-api-key']; reqs.push(r.request().method() + ' ' + r.status() + ' ' + u.replace(/multi\/([^?]{0,12})[^?]*/, 'multi/$1...').slice(0,110) + ' key=' + (k === undefined ? 'none' : (KEY && k === KEY ? 'KEY-SENT-FROM-BROWSER' : 'other'))); } });
   p.on('pageerror', e => console.log('pageerror', e.message));
   const show = (label) => { console.log('== ' + label + ': ' + reqs.length + ' api requests'); reqs.forEach(x => console.log('  ' + x)); reqs.length = 0; };
   const waitReading = () => p.waitForFunction(() => window.__shareReady || (document.querySelector('#status') && !document.querySelector('#status').hidden && document.querySelector('#status').classList.contains('err')), { timeout: 120000 });

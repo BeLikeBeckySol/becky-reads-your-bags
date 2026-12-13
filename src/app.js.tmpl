@@ -1,7 +1,7 @@
-// Becky Reads Your Bags — static, client-side. Market data: CoinGecko API (GeckoTerminal onchain endpoints).
-// Default: the CoinGecko Demo API key (injected at build time by build.py from ~/.secrets/coingecko_demo_key).
-// Override: set window.BECKY_CONFIG = {cgKey:"...", cgPlan:"pro"|"demo"} in index.html, or open once with
-// ?cgkey=KEY&cgplan=pro (saved in localStorage; ?cgkey=default clears the override). If the keyed API fails, calls fall back to keyless GeckoTerminal.
+// Becky Reads Your Bags: static, client-side. Market data: CoinGecko API (onchain endpoints).
+// The CoinGecko Demo key never ships to the browser: the site calls a same-origin proxy route (/cg/...) that adds the key server-side
+// (here.now proxy route, see public/.herenow/proxy.json). Without a proxy (or if it fails) the app falls back to keyless GeckoTerminal.
+// Advanced: open once with ?cgkey=KEY&cgplan=pro|demo to use your own key straight from the browser (saved in localStorage; ?cgkey=default clears it).
 
 const BECKY = "8kVvtv5eiKsKXHMaVwHS7o5EDS1kexVjWVKXArPwpump";
 const WSOL = "So11111111111111111111111111111111111111112";
@@ -14,7 +14,8 @@ const TOKEN_PROGRAMS = ["TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA","TokenzQdB
 const qs = new URLSearchParams(location.search);
 if (qs.get("cgkey")) { const k = qs.get("cgkey"); if (k === "default" || k === "reset") { localStorage.removeItem("cgKey"); localStorage.removeItem("cgPlan"); } else { localStorage.setItem("cgKey", k); localStorage.setItem("cgPlan", qs.get("cgplan") || "pro"); } }
 if (qs.get("rpc")) localStorage.setItem("rpcUrl", qs.get("rpc"));
-const DEFAULT_CG_KEY = "__CG_DEMO_KEY__"; // demo plan
+const CG_PROXY = "__CG_PROXY__"; // same-origin path (or URL) of the key-adding proxy, injected by build.py ("" = none)
+const CG_DIRECT_KEY = "__CG_DIRECT_KEY__"; // optional, local builds only (build.py COINGECKO_API_KEY); never used for the public build
 const CFG = Object.assign({ cgKey: localStorage.getItem("cgKey") || "", cgPlan: localStorage.getItem("cgPlan") || "pro", rpcUrl: localStorage.getItem("rpcUrl") || "" }, window.BECKY_CONFIG || {});
 const KEYLESS = { base: "https://api.geckoterminal.com/api/v2", headers: { accept: "application/json" }, batch: 30, label: "CoinGecko GeckoTerminal API (keyless)", keyed: false };
 function keyedProvider(key, plan) {
@@ -23,13 +24,19 @@ function keyedProvider(key, plan) {
     headers: { [demo ? "x-cg-demo-api-key" : "x-cg-pro-api-key"]: key, accept: "application/json" },
     batch: demo ? 30 : 50, label: "CoinGecko API (" + (demo ? "demo" : "pro") + ")", keyed: true }; // demo plan: max 30 addresses per multi call
 }
-const OVERRIDE_KEY = CFG.cgKey && CFG.cgKey !== DEFAULT_CG_KEY ? CFG.cgKey : "";
-let CG = OVERRIDE_KEY ? keyedProvider(OVERRIDE_KEY, CFG.cgPlan) : DEFAULT_CG_KEY && !DEFAULT_CG_KEY.startsWith("__") ? keyedProvider(DEFAULT_CG_KEY, "demo") : KEYLESS;
+// Proxy routes: /cg/tokens/* and /cg/pools/* -> api.coingecko.com/api/v3/onchain/networks/solana/{tokens,pools}/* (key added server-side)
+function proxyProvider(base) {
+  return { base: base.replace(/\/$/, ""), map: (p) => p.replace(/^\/networks\/solana/, ""), headers: { accept: "application/json" }, batch: 30, label: "CoinGecko API (demo, via proxy)", keyed: true };
+}
+const USER_KEY = CFG.cgKey || "";
+let CG = USER_KEY ? keyedProvider(USER_KEY, CFG.cgPlan)
+  : CG_PROXY && !CG_PROXY.startsWith("__") ? proxyProvider(CG_PROXY)
+  : CG_DIRECT_KEY && !CG_DIRECT_KEY.startsWith("__") ? keyedProvider(CG_DIRECT_KEY, "demo") : KEYLESS;
 // One CoinGecko GET with cache; keyed provider first, keyless GeckoTerminal if the keyed call fails.
 async function cgFetch(path, cacheKey, ttl = 120000) {
   return cached(cacheKey, async () => {
     if (CG.keyed) {
-      try { return await fetchJson(CG.base + path, { headers: CG.headers }, { tries: 2, label: "CoinGecko" }); }
+      try { return await fetchJson(CG.base + (CG.map ? CG.map(path) : path), { headers: CG.headers }, { tries: 2, label: "CoinGecko" }); }
       catch (e) { console.warn("Keyed CoinGecko API failed; using keyless GeckoTerminal for this session.", e && e.message); CG = KEYLESS; try { sessionStorage.setItem("cgFallback", "1"); } catch {} }
     }
     return fetchJson(KEYLESS.base + path, { headers: KEYLESS.headers }, { tries: 4, label: "CoinGecko" });

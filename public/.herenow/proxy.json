@@ -1,0 +1,22 @@
+{
+  "proxies": {
+    "/cg/tokens/*": {
+      "upstream": "https://api.coingecko.com/api/v3/onchain/networks/solana/tokens",
+      "method": "GET",
+      "headers": {
+        "x-cg-demo-api-key": "${COINGECKO_DEMO_KEY}",
+        "accept": "application/json"
+      },
+      "rateLimit": "300/hour/ip"
+    },
+    "/cg/pools/*": {
+      "upstream": "https://api.coingecko.com/api/v3/onchain/networks/solana/pools",
+      "method": "GET",
+      "headers": {
+        "x-cg-demo-api-key": "${COINGECKO_DEMO_KEY}",
+        "accept": "application/json"
+      },
+      "rateLimit": "300/hour/ip"
+    }
+  }
+}
